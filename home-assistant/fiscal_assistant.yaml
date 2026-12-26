@@ -1,0 +1,47 @@
+# Pacote Home Assistant para fiscal-assistant (padrão shell_command + automação diária).
+shell_command:
+  fiscal_assistant_run: >-
+    /config/fiscal-assistant/.venv/bin/fiscal-assistant run
+    -c /config/fiscal-assistant/config.yaml
+    --non-interactive
+    --json
+
+automation:
+  - id: fiscal_assistant_diario
+    alias: "Fiscal Assistant — calcular margem Coverflex/IRS"
+    description: "Executa diariamente às 09h00 locais e notifica o limite submissível."
+    mode: single
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+        id: horario_diario
+    actions:
+      - action: shell_command.fiscal_assistant_run
+        response_variable: resposta
+        continue_on_error: true
+      - variables:
+          resultado: >-
+            {%- set saida = (resposta | default({})).stdout | default('') -%}
+            {{ saida if saida is mapping else saida | from_json({}) if saida is string else {} }}
+      - action: persistent_notification.create
+        data:
+          notification_id: "fiscal_assistant_diario"
+          title: "Fiscal Assistant — Coverflex / IRS"
+          message: >-
+            {% set r = resultado if resultado is mapping else {} %}
+            {% set codigo = (resposta | default({})).returncode | default(-1) %}
+            {% if codigo == 0 and r.get('payroll_cycle') %}
+              Ciclo {{ r.payroll_cycle.label }} (fecho a {{ r.payroll_cycle.cutoff_date }}, faltam {{ r.payroll_cycle.days_remaining }} dias).
+              Saldo Coverflex: {{ '%.2f' | format(r.balance_eur | float(0)) }} €
+              Máximo recomendável (tributável IRS): {{ '%.2f' | format(r.recommended_remaining_taxable_eur | float(0)) }} €
+              Máximo recomendável (total c/ isentas): {{ '%.2f' | format(r.recommended_remaining_total_eur | float(0)) }} €
+              {% if r.get('warnings') %}
+              Avisos: {{ r.warnings | join(' | ') }}
+              {% endif %}
+            {% elif codigo == 3 %}
+              Sessão Coverflex expirada (2FA SMS necessário).
+              Executa manualmente: fiscal-assistant login -c config.yaml
+            {% else %}
+              Não foi possível obter a estimativa Coverflex (código {{ codigo }}).
+              {{ r.get('erro', (resposta | default({})).stderr | default('Verifica os registos do Home Assistant.')) }}
+            {% endif %}

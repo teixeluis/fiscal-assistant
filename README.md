@@ -58,6 +58,17 @@ Exemplo de entrada `crontab -e` (todos os dias às 09:00):
 0 9 * * * /caminho/para/fiscal-assistant/.venv/bin/fiscal-assistant run -c /caminho/para/fiscal-assistant/config.yaml --non-interactive >> /var/log/fiscal-assistant.log 2>&1
 ```
 
+### 5. Agendamento e Home Assistant
+
+O pacote [fiscal_assistant.yaml](home-assistant/fiscal_assistant.yaml) segue o padrão `shell_command` + `automation` + `persistent_notification.create` (execução diária às `09:00:00` locais):
+
+1. Na pasta de configuração do Home Assistant, cria `/config/fiscal-assistant/`, copia para lá o projeto (com o `.venv` e Playwright/Chromium instalados no ambiente onde o Home Assistant Core corre) e o `config.yaml`.
+2. Garante que `coverflex.session_dir` aponta para um diretório persistente e gravável pelo utilizador do Home Assistant (ex.: `/config/fiscal-assistant/browser_profile`) e faz o login inicial interativo com 2FA SMS (`fiscal-assistant login -c /config/fiscal-assistant/config.yaml`).
+3. Copia [fiscal_assistant.yaml](home-assistant/fiscal_assistant.yaml) para `/config/packages/fiscal_assistant.yaml` (ou inclui em `configuration.yaml` dentro de `homeassistant.packages`).
+4. Verifica a configuração e reinicia o Home Assistant. Podes testar manualmente abrindo a automação **Fiscal Assistant — calcular margem Coverflex/IRS** e escolhendo **Executar ações**.
+
+> **Nota:** O `shell_command` do Home Assistant tem um limite de **60 segundos**; mantém `coverflex.timeout_ms` abaixo disso (ex.: `25000`).
+
 ## Testes
 
 ```bash
@@ -67,5 +78,5 @@ pytest
 ### Diagnóstico
 
 ```bash
-pytest fiscal-assistant run -c config.yaml --headed --save-debug-html debug.html
+fiscal-assistant run -c config.yaml --headed --save-debug-html debug.html
 ```

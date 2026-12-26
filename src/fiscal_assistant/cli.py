@@ -113,7 +113,10 @@ def run(
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
-        console.print(f"[red]Erro de configuração:[/red] {exc}")
+        if as_json:
+            click.echo(json.dumps({"status": "error", "code": "config_error", "erro": str(exc)}, ensure_ascii=False))
+        else:
+            console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
         sys.exit(2)
 
     if headed:
@@ -138,12 +141,18 @@ def run(
     except SessionExpiredError as exc:
         if not no_notify:
             dispatch_notifications(cfg.notifications, error_message=str(exc))
-        console.print(f"[yellow]{exc}[/yellow]")
+        if as_json:
+            click.echo(json.dumps({"status": "error", "code": "session_expired", "erro": str(exc)}, ensure_ascii=False))
+        else:
+            console.print(f"[yellow]{rich_escape(str(exc))}[/yellow]")
         sys.exit(3)
     except CoverflexError as exc:
         if not no_notify:
             dispatch_notifications(cfg.notifications, error_message=str(exc))
-        console.print(f"[red]Erro Coverflex:[/red] {rich_escape(str(exc))}")
+        if as_json:
+            click.echo(json.dumps({"status": "error", "code": "coverflex_error", "erro": str(exc)}, ensure_ascii=False))
+        else:
+            console.print(f"[red]Erro Coverflex:[/red] {rich_escape(str(exc))}")
         sys.exit(1)
 
     estimate = estimate_fiscal_allowance(snapshot, cfg, reference_date=ref_date)
@@ -167,7 +176,10 @@ def login(config_path: str, headed: bool) -> None:
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
-        console.print(f"[red]Erro de configuração:[/red] {exc}")
+        if as_json:
+            click.echo(json.dumps({"status": "error", "code": "config_error", "erro": str(exc)}, ensure_ascii=False))
+        else:
+            console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
         sys.exit(2)
 
     cfg.coverflex.headless = not headed
@@ -199,7 +211,10 @@ def simulate(
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
-        console.print(f"[red]Erro de configuração:[/red] {exc}")
+        if as_json:
+            click.echo(json.dumps({"status": "error", "code": "config_error", "erro": str(exc)}, ensure_ascii=False))
+        else:
+            console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
         sys.exit(2)
 
     expenses: list[ExpenseItem] = []
