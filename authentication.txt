@@ -1,0 +1,31 @@
+1. user+pass
+
+POST https://menhir-api.coverflex.com/api/employee/sessions
+{email: "xxx", password: "xxx"}
+
+202 Accepted
+{"otp_channel":"sms","phone_last_digits":"232"}
+
+2. user+pass+otp
+
+POST https://menhir-api.coverflex.com/api/employee/sessions
+{email: "xxx", password: "xxx", otp: "xxxxxx"}
+
+(otp is the 6 digit 2FA number from the SMS)
+
+201 Created
+{
+    "token": "xxx",
+    "refresh_token": "xxx"
+}
+
+3. trust ua
+
+POST https://menhir-api.coverflex.com/api/employee/sessions/trust-user-agent
+
+201 Created
+{
+    "token": "xxxx",
+    "refresh_token": "xxxx",
+    "user_agent_token": "xxxx"
+}
