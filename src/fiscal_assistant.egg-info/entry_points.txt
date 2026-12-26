@@ -1,0 +1,2 @@
+[console_scripts]
+fiscal-assistant = fiscal_assistant.cli:main

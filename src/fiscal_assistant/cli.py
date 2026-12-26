@@ -9,6 +9,7 @@ import json
 import sys
 import click
 from rich.console import Console
+from rich.markup import escape as rich_escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -142,7 +143,7 @@ def run(
     except CoverflexError as exc:
         if not no_notify:
             dispatch_notifications(cfg.notifications, error_message=str(exc))
-        console.print(f"[red]Erro Coverflex:[/red] {exc}")
+        console.print(f"[red]Erro Coverflex:[/red] {rich_escape(str(exc))}")
         sys.exit(1)
 
     estimate = estimate_fiscal_allowance(snapshot, cfg, reference_date=ref_date)

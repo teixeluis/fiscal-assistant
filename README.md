@@ -63,3 +63,9 @@ Exemplo de entrada `crontab -e` (todos os dias às 09:00):
 ```bash
 pytest
 ```
+
+### Diagnóstico
+
+```bash
+pytest fiscal-assistant run -c config.yaml --headed --save-debug-html debug.html
+```

@@ -186,17 +186,49 @@ class PlaywrightCoverflexClient:
             page.wait_for_timeout(2000)
 
         # Handle SMS 2FA prompt if present
-        if page.locator(otp_sel).count() > 0:
-            otp_code = self._prompt_fn("Código SMS 2FA Coverflex", False)
-            page.locator(otp_sel).first.fill(otp_code)
+        otp_count = page.locator(otp_sel).count()
+        if otp_count > 0:
+            otp_code = self._prompt_fn("Código SMS 2FA Coverflex", False).strip()
+            self._fill_otp(page, otp_sel, otp_code)
             if page.locator(submit_sel).count() > 0:
                 page.locator(submit_sel).first.click()
+            else:
+                page.locator(otp_sel).nth(otp_count - 1).press("Enter")
 
-        page.wait_for_load_state("networkidle")
+        # Wait for SPA redirect / auth completion (up to 15s)
+        self._wait_until_authenticated(page)
         if self._is_login_page(page):
+            if self._debug_html_path is not None:
+                self._debug_html_path.write_text(page.content(), encoding="utf-8")
             raise CoverflexScrapeError(
-                "Autenticação Coverflex não concluída. Verifica credenciais, código SMS ou seletores."
+                f"Autenticação Coverflex não concluída (URL atual: {page.url}). "
+                "Verifica credenciais, código SMS ou corre com '--headed --save-debug-html debug.html' para inspecionar."
             )
+
+    @staticmethod
+    def _fill_otp(page, otp_sel: str, otp_code: str) -> None:
+        """Fill either a single OTP input or multiple 1-digit OTP boxes."""
+        locator = page.locator(otp_sel)
+        count = locator.count()
+        if count > 1 and len(otp_code) >= count:
+            for idx in range(count):
+                box = locator.nth(idx)
+                box.click()
+                box.fill(otp_code[idx])
+        else:
+            first = locator.first
+            first.click()
+            first.fill(otp_code)
+
+    def _wait_until_authenticated(self, page, max_wait_ms: int = 15000) -> None:
+        """Poll briefly for SPA login/2FA redirect to finish."""
+        deadline_steps = max(1, max_wait_ms // 500)
+        for _ in range(deadline_steps):
+            page.wait_for_load_state("domcontentloaded")
+            if not self._is_login_page(page):
+                page.wait_for_load_state("networkidle")
+                return
+            page.wait_for_timeout(500)
 
     def _extract_balance(self, page) -> float:
         balance_sel = self.cfg.selectors["balance_text"]
@@ -207,9 +239,34 @@ class PlaywrightCoverflexClient:
             amount = parse_euro_amount(text)
             if amount is not None:
                 return amount
+
+        # Inspect Coverflex _home wallet cards (React Native Web / Expo layout)
+        cards = page.locator(".bg-cardSurface")
+        benefit_keywords = ("benefício", "beneficio", "benefits", "flex", "saldo disponível", "available balance")
+        meal_keywords = ("alimentação", "alimentacao", "meal", "refeição", "refeicao")
+        non_wallet_keywords = ("seguro", "insurance", "descontos", "discounts")
+
+        for i in range(cards.count()):
+            card_text = cards.nth(i).inner_text().strip()
+            lower = card_text.lower()
+            if any(mk in lower for mk in meal_keywords) or any(nk in lower for nk in non_wallet_keywords):
+                continue
+            if any(bk in lower for bk in benefit_keywords):
+                match = re.search(r"(\d[\d.,]*\s*€|€\s*\d[\d.,]*)", card_text)
+                if match:
+                    amount = parse_euro_amount(match.group(1))
+                    if amount is not None:
+                        return amount
+
+        # If _home is loaded (e.g. Alimentação / Últimos movimentos visible) but no Benefits card is shown,
+        # the user currently has 0.00 € in Benefits/Flex.
+        body_lower = page.locator("body").inner_text().lower()
+        if "últimos movimentos" in body_lower or "alimentação" in body_lower or "recent activity" in body_lower:
+            return 0.0
+
         raise CoverflexScrapeError(
-            f"Não foi possível extrair o saldo Coverflex com o seletor '{balance_sel}'. "
-            "Usa --save-debug-html para inspecionar o DOM e ajustar coverflex.selectors.balance_text."
+            f"Não foi possível extrair o saldo Coverflex com o seletor '{balance_sel}' (URL: {page.url}). "
+            "Usa --save-debug-html debug.html para inspecionar o DOM e ajustar coverflex.selectors.balance_text."
         )
 
     def _extract_submitted_expenses(self, page) -> list[ExpenseItem]:
