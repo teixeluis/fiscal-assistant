@@ -131,6 +131,9 @@ def run(
             client = HttpCoverflexClient(
                 session_path=cfg.coverflex.session_file,
                 timeout_seconds=cfg.coverflex.timeout_seconds,
+                username=cfg.coverflex.username,
+                password=cfg.coverflex.password,
+                api_url=cfg.coverflex.api_url,
             )
 
         snapshot = client.fetch_snapshot(non_interactive=non_interactive)
@@ -167,35 +170,36 @@ def run(
 @main.command()
 @click.option("-c", "--config", "config_path", default="config.yaml", show_default=True)
 def login(config_path: str) -> None:
-    """Guarda os tokens de sessão Coverflex em session.json (via DevTools localStorage)."""
-    import os
-
+    """Autentica no Coverflex via API HTTP (com 2FA SMS) e guarda session.json."""
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
         console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
         sys.exit(2)
 
-    console.print(
-        "Abre https://my.coverflex.com/_home autenticado no browser, abre DevTools -> Application -> Local Storage e copia:"
-    )
-    token = click.prompt("cvrflx_flightdeck_token", hide_input=True).strip()
-    refresh_token = click.prompt("cvrflx_flightdeck_refresh_token", hide_input=True).strip()
-    user_agent_token = click.prompt("cvrflx_flightdeck_user_agent_token (opcional)", default="", show_default=False).strip()
+    email = cfg.coverflex.username or click.prompt("Email Coverflex")
+    password = cfg.coverflex.password or click.prompt("Password Coverflex", hide_input=True)
 
-    session_data = {
-        "token": token,
-        "refresh_token": refresh_token,
-        "user_agent_token": user_agent_token or None,
-    }
-    session_path = cfg.coverflex.session_file
-    session_path.parent.mkdir(parents=True, exist_ok=True)
-    session_path.write_text(json.dumps(session_data, indent=2), encoding="utf-8")
+    client = HttpCoverflexClient(
+        session_path=cfg.coverflex.session_file,
+        timeout_seconds=cfg.coverflex.timeout_seconds,
+        username=email,
+        password=password,
+        api_url=cfg.coverflex.api_url,
+    )
+
+    def _prompt_otp(last_digits: Optional[str]) -> str:
+        suffix = f" (enviado para ***{last_digits})" if last_digits else ""
+        return click.prompt(f"Código SMS 2FA Coverflex{suffix}")
+
     try:
-        os.chmod(session_path, 0o600)
-    except OSError:
-        pass
-    console.print(f"[green]Sessão Coverflex guardada em:[/green] {session_path} (permissões 600)")
+        client.login_interactive(email=email, password=password, otp_prompt_fn=_prompt_otp)
+        console.print(
+            f"[green]Sessão Coverflex guardada em:[/green] {cfg.coverflex.session_file} (permissões 600)"
+        )
+    except CoverflexError as exc:
+        console.print(f"[red]Falha no login Coverflex:[/red] {rich_escape(str(exc))}")
+        sys.exit(1)
 
 
 @main.command()

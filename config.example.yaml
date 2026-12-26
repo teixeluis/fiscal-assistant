@@ -5,6 +5,9 @@ coverflex:
   api_url: "https://menhir-api.coverflex.com/api"
   session_file: "session.json"
   timeout_seconds: 20
+  # Opcional: permite re-login automático com user_agent_token se o refresh_token expirar
+  # username: "tu@exemplo.com"
+  # password: "${COVERFLEX_PASSWORD}"
 
 irs:
   # Salário bruto mensal base sujeito a IRS (EUR)

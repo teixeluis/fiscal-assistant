@@ -32,7 +32,13 @@ def main() -> int:
         return 2
 
     session_path = args.session or cfg.coverflex.session_file
-    client = HttpCoverflexClient(session_path=session_path, timeout_seconds=cfg.coverflex.timeout_seconds)
+    client = HttpCoverflexClient(
+        session_path=session_path,
+        timeout_seconds=cfg.coverflex.timeout_seconds,
+        username=cfg.coverflex.username,
+        password=cfg.coverflex.password,
+        api_url=cfg.coverflex.api_url,
+    )
     try:
         snapshot = client.fetch_snapshot(non_interactive=True)
     except SessionExpiredError as exc:

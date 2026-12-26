@@ -17,29 +17,28 @@ Assistente fiscal em Python (100% HTTP puro) para estimar quanto podes ainda sub
 
 ## Instalação no PC
 
+A forma mais rápida é usar o wrapper [fiscal-assistant.sh](fiscal-assistant.sh), que cria o `.venv` e instala as dependências automaticamente na primeira execução:
+
 ```bash
 cd fiscal-assistant
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-```
-
-Copia e edita a configuração:
-
-```bash
+chmod +x fiscal-assistant.sh
 cp config.example.yaml config.yaml
 ```
 
+*(Se preferires ativar o ambiente manualmente: `python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"`.)*
+
 ## Utilização manual no PC
+
+Todos os argumentos passados a `./fiscal-assistant.sh` são encaminhados diretamente para o CLI Python:
 
 ### 1. Validar configuração
 ```bash
-fiscal-assistant check-config -c config.yaml
+./fiscal-assistant.sh check-config -c config.yaml
 ```
 
 ### 2. Guardar sessão inicial (`session.json`)
 ```bash
-fiscal-assistant login -c config.yaml
+./fiscal-assistant.sh login -c config.yaml
 ```
 Guarda os tokens `cvrflx_flightdeck_token` e `cvrflx_flightdeck_refresh_token` em `session.json` (permissões `600`). A partir daí, o `sessions/renew` mantém a sessão ativa automaticamente.
 
@@ -47,11 +46,11 @@ Guarda os tokens `cvrflx_flightdeck_token` e `cvrflx_flightdeck_refresh_token` e
 
 - **Via CLI (tabela formatada no terminal, sem enviar notificações)**:
   ```bash
-  fiscal-assistant run -c config.yaml --no-notify
+  ./fiscal-assistant.sh run -c config.yaml --no-notify
   ```
 - **Via CLI em JSON**:
   ```bash
-  fiscal-assistant run -c config.yaml --json --no-notify
+  ./fiscal-assistant.sh run -c config.yaml --json --no-notify
   ```
 - **Via runner standalone (mesmo script usado no HASSIO)**:
   ```bash
@@ -61,12 +60,12 @@ Guarda os tokens `cvrflx_flightdeck_token` e `cvrflx_flightdeck_refresh_token` e
 ### 4. Simular e testar cenários (sem aceder ao Coverflex)
 
 ```bash
-fiscal-assistant simulate -c config.yaml --balance 900 --submitted-taxable 50 --submitted-exempt 40
-fiscal-assistant simulate -c config.yaml --balance 900 --submitted-taxable 50 --date 2026-12-26 --json
+./fiscal-assistant.sh simulate -c config.yaml --balance 900 --submitted-taxable 50 --submitted-exempt 40
+./fiscal-assistant.sh simulate -c config.yaml --balance 900 --submitted-taxable 50 --date 2026-12-26 --json
 ```
 Também podes passar overrides manuais diretamente ao `run`:
 ```bash
-fiscal-assistant run -c config.yaml --balance 900 --submitted-taxable 50 --no-notify
+./fiscal-assistant.sh run -c config.yaml --balance 900 --submitted-taxable 50 --no-notify
 ```
 
 ## Execução periódica

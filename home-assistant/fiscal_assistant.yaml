@@ -1,4 +1,16 @@
 # Pacote Home Assistant para fiscal-assistant (standalone em HASSIO, sem .venv nem Playwright).
+
+template:
+  - triggers:
+      - trigger: event
+        event_type: fiscal_assistant_report_updated
+    sensor:
+      - name: Fiscal Assistant Report
+        unique_id: fiscal_assistant_report
+        state: "{{ now().isoformat() }}"
+        attributes:
+          report: "{{ trigger.event.data.report | default('') }}"
+
 shell_command:
   fiscal_assistant_run: >-
     python3 /config/shell_scripts/fiscal-assistant/ha_run.py
@@ -22,25 +34,38 @@ automation:
           resultado: >-
             {%- set saida = (resposta | default({})).stdout | default('') -%}
             {{ saida if saida is mapping else saida | from_json({}) if saida is string else {} }}
-      - action: persistent_notification.create
-        data:
-          notification_id: "fiscal_assistant_diario"
-          title: "Fiscal Assistant — Coverflex / IRS"
-          message: >-
-            {% set r = resultado if resultado is mapping else {} %}
-            {% set codigo = (resposta | default({})).returncode | default(-1) %}
-            {% if codigo == 0 and r.get('payroll_cycle') %}
-              Ciclo {{ r.payroll_cycle.label }} (fecho a {{ r.payroll_cycle.cutoff_date }}, faltam {{ r.payroll_cycle.days_remaining }} dias).
-              Saldo Coverflex: {{ '%.2f' | format(r.balance_eur | float(0)) }} €
-              Máximo recomendável (tributável IRS): {{ '%.2f' | format(r.recommended_remaining_taxable_eur | float(0)) }} €
-              Máximo recomendável (total c/ isentas): {{ '%.2f' | format(r.recommended_remaining_total_eur | float(0)) }} €
-              {% if r.get('warnings') %}
-              Avisos: {{ r.warnings | join(' | ') }}
-              {% endif %}
-            {% elif codigo == 3 %}
-              Sessão Coverflex expirada (2FA SMS necessário).
-              Executa manualmente: fiscal-assistant login -c config.yaml
-            {% else %}
-              Não foi possível obter a estimativa Coverflex (código {{ codigo }}).
-              {{ r.get('erro', (resposta | default({})).stderr | default('Verifica os registos do Home Assistant.')) }}
-            {% endif %}
+
+      # if new report is different from previous, then generate notification and save report:
+      
+      - if:
+          - condition: template
+            value_template: "{{ (resultado | default('')) != (state_attr('sensor.fiscal_assistant_report', 'report') | default('')) }}"
+        then:
+          - action: event
+            data:
+              event_type: fiscal_assistant_report_updated
+              event_data:
+                report: "{{ resultado }}"
+         
+          - action: persistent_notification.create
+            data:
+              notification_id: "fiscal_assistant_diario"
+              title: "Fiscal Assistant — Coverflex / IRS"
+              message: >-
+                {% set r = resultado if resultado is mapping else {} %}
+                {% set codigo = (resposta | default({})).returncode | default(-1) %}
+                {% if codigo == 0 and r.get('payroll_cycle') %}
+                  Ciclo {{ r.payroll_cycle.label }} (fecho a {{ r.payroll_cycle.cutoff_date }}, faltam {{ r.payroll_cycle.days_remaining }} dias).
+                  Saldo Coverflex: {{ '%.2f' | format(r.balance_eur | float(0)) }} €
+                  Máximo recomendável (tributável IRS): {{ '%.2f' | format(r.recommended_remaining_taxable_eur | float(0)) }} €
+                  Máximo recomendável (total c/ isentas): {{ '%.2f' | format(r.recommended_remaining_total_eur | float(0)) }} €
+                  {% if r.get('warnings') %}
+                  Avisos: {{ r.warnings | join(' | ') }}
+                  {% endif %}
+                {% elif codigo == 3 %}
+                  Sessão Coverflex expirada (2FA SMS necessário).
+                  Executa manualmente: fiscal-assistant login -c config.yaml
+                {% else %}
+                  Não foi possível obter a estimativa Coverflex (código {{ codigo }}).
+                  {{ r.get('erro', (resposta | default({})).stderr | default('Verifica os registos do Home Assistant.')) }}
+                {% endif %}

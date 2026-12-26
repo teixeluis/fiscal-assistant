@@ -1,10 +1,10 @@
-"""Pure-HTTP Coverflex client (stdlib-only) for standalone HASSIO execution."""
+"""Pure-HTTP Coverflex client (stdlib-only) for standalone HASSIO and PC execution."""
 
 from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 import json
 import os
 import urllib.error
@@ -20,15 +20,25 @@ USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Ge
 class HttpCoverflexClient:
     """Fetches Coverflex balance and movements via menhir-api using a saved session JSON."""
 
-    def __init__(self, session_path: str | Path, timeout_seconds: int = 20) -> None:
+    def __init__(
+        self,
+        session_path: str | Path,
+        timeout_seconds: int = 20,
+        username: Optional[str] = None,
+        password: Optional[str] = None,
+        api_url: str = API_BASE,
+    ) -> None:
         self.session_path = Path(session_path).expanduser()
         self.timeout_seconds = timeout_seconds
+        self.username = username
+        self.password = password
+        self.api_url = api_url.rstrip("/")
 
     def _load_session(self) -> dict[str, Any]:
         if not self.session_path.exists():
             raise SessionExpiredError(
                 f"Ficheiro de sessão não encontrado em {self.session_path}. "
-                "Executa 'fiscal-assistant login' e 'fiscal-assistant export-session' no PC e copia o session.json."
+                "Executa 'fiscal-assistant login' no PC e copia o session.json."
             )
         try:
             data = json.loads(self.session_path.read_text(encoding="utf-8"))
@@ -37,7 +47,7 @@ class HttpCoverflexClient:
 
         if not data.get("token"):
             raise SessionExpiredError(
-                f"Token ausente em {self.session_path}. Executa 'fiscal-assistant export-session' novamente."
+                f"Token ausente em {self.session_path}. Executa 'fiscal-assistant login' novamente."
             )
         return data
 
@@ -86,12 +96,75 @@ class HttpCoverflexClient:
         except urllib.error.URLError as err:
             raise CoverflexScrapeError(f"Erro de rede ao contactar Coverflex ({url}): {err.reason}") from err
 
+    def login_interactive(
+        self,
+        email: str,
+        password: str,
+        otp_prompt_fn: Callable[[Optional[str]], str],
+    ) -> dict[str, Any]:
+        """Authenticate via email/password + SMS OTP and trust the user-agent."""
+        existing_ua = None
+        if self.session_path.exists():
+            try:
+                existing_ua = json.loads(self.session_path.read_text(encoding="utf-8")).get("user_agent_token")
+            except Exception:
+                existing_ua = None
+
+        body: dict[str, Any] = {"email": email, "password": password}
+        extra_headers: dict[str, str] = {}
+        if existing_ua:
+            body["user_agent_token"] = existing_ua
+            extra_headers["X-User-Agent-Token"] = existing_ua
+
+        status, data = self._request_json(
+            "POST",
+            f"{self.api_url}/employee/sessions",
+            body=body,
+            extra_headers=extra_headers,
+        )
+
+        if status == 202:
+            last_digits = data.get("phone_last_digits") if isinstance(data, dict) else None
+            otp = otp_prompt_fn(last_digits).strip()
+            status, data = self._request_json(
+                "POST",
+                f"{self.api_url}/employee/sessions",
+                body={"email": email, "password": password, "otp": otp},
+            )
+
+        if status not in (200, 201) or not isinstance(data, dict) or not data.get("token"):
+            raise CoverflexScrapeError(f"Falha no login Coverflex (HTTP {status}). Verifica credenciais ou código SMS.")
+
+        token = data["token"]
+        refresh_token = data.get("refresh_token")
+        user_agent_token = data.get("user_agent_token") or existing_ua
+
+        # Trust user-agent to obtain/refresh user_agent_token for future passwordless-2FA logins
+        ua_status, ua_data = self._request_json(
+            "POST",
+            f"{self.api_url}/employee/sessions/trust-user-agent",
+            token=token,
+            body={},
+        )
+        if ua_status in (200, 201) and isinstance(ua_data, dict):
+            token = ua_data.get("token") or token
+            refresh_token = ua_data.get("refresh_token") or refresh_token
+            user_agent_token = ua_data.get("user_agent_token") or user_agent_token
+
+        session_data = {
+            "token": token,
+            "refresh_token": refresh_token,
+            "user_agent_token": user_agent_token,
+        }
+        self._save_session(session_data)
+        return session_data
+
     def _renew_session(self, session: dict[str, Any]) -> dict[str, Any]:
         refresh_token = session.get("refresh_token")
         if not refresh_token:
             raise SessionExpiredError(
                 "Sessão Coverflex expirada e sem refresh_token. "
-                "Executa 'fiscal-assistant login' e 'fiscal-assistant export-session' no PC."
+                "Executa 'fiscal-assistant login' no PC e atualiza o session.json."
             )
 
         extra = {}
@@ -100,7 +173,7 @@ class HttpCoverflexClient:
 
         status, data = self._request_json(
             "POST",
-            f"{API_BASE}/employee/sessions/renew",
+            f"{self.api_url}/employee/sessions/renew",
             token=session.get("token"),
             body={"refresh_token": refresh_token},
             extra_headers=extra,
@@ -108,7 +181,7 @@ class HttpCoverflexClient:
         if status in (401, 403):
             raise SessionExpiredError(
                 "Sessão Coverflex expirada (refresh_token inválido). "
-                "Executa 'fiscal-assistant login' e 'fiscal-assistant export-session' no PC."
+                "Executa 'fiscal-assistant login' no PC e atualiza o session.json."
             )
         if status >= 400 or not isinstance(data, dict):
             raise CoverflexScrapeError(f"Falha ao renovar sessão Coverflex (HTTP {status}).")
@@ -122,22 +195,60 @@ class HttpCoverflexClient:
         if not new_token:
             raise SessionExpiredError(
                 "Resposta de renovação Coverflex sem novo token. "
-                "Executa 'fiscal-assistant login' e 'fiscal-assistant export-session' no PC."
+                "Executa 'fiscal-assistant login' no PC e atualiza o session.json."
             )
 
         updated = {**session, "token": new_token, "refresh_token": new_refresh}
         self._save_session(updated)
         return updated
 
+    def _relogin_with_trusted_ua(self, session: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """Try silent re-login using email/password + trusted user_agent_token."""
+        ua_token = session.get("user_agent_token")
+        if not (self.username and self.password and ua_token):
+            return None
+
+        status, data = self._request_json(
+            "POST",
+            f"{self.api_url}/employee/sessions",
+            body={
+                "email": self.username,
+                "password": self.password,
+                "user_agent_token": ua_token,
+            },
+            extra_headers={"X-User-Agent-Token": ua_token},
+        )
+        if status in (200, 201) and isinstance(data, dict) and data.get("token"):
+            updated = {
+                "token": data["token"],
+                "refresh_token": data.get("refresh_token") or session.get("refresh_token"),
+                "user_agent_token": data.get("user_agent_token") or ua_token,
+            }
+            self._save_session(updated)
+            return updated
+
+        if status == 202:
+            raise SessionExpiredError(
+                "Sessão e dispositivo confiável expirados (2FA SMS necessário). "
+                "Executa 'fiscal-assistant login' no PC e atualiza o session.json."
+            )
+        return None
+
     def _get_authed(self, path: str, session: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
-        url = f"{API_BASE}{path}"
+        url = f"{self.api_url}{path}"
         status, data = self._request_json("GET", url, token=session.get("token"))
         if status == 401:
-            session = self._renew_session(session)
+            try:
+                session = self._renew_session(session)
+            except SessionExpiredError:
+                relogged = self._relogin_with_trusted_ua(session)
+                if relogged is None:
+                    raise
+                session = relogged
             status, data = self._request_json("GET", url, token=session.get("token"))
         if status == 401:
             raise SessionExpiredError(
-                "Sessão Coverflex expirada. Executa 'fiscal-assistant login' e 'fiscal-assistant export-session' no PC."
+                "Sessão Coverflex expirada. Executa 'fiscal-assistant login' no PC e atualiza o session.json."
             )
         if status >= 400:
             raise CoverflexScrapeError(f"Erro HTTP {status} ao consultar {path}.")

@@ -20,6 +20,8 @@ class CoverflexConfig:
     api_url: str = "https://menhir-api.coverflex.com/api"
     session_file: Path = Path("session.json")
     timeout_seconds: int = 20
+    username: Optional[str] = None
+    password: Optional[str] = None
 
 
 @dataclass
@@ -140,6 +142,8 @@ def load_config(path: str | Path) -> AppConfig:
         api_url=str(cf_raw.get("api_url", default_cf.api_url)),
         session_file=Path(cf_raw.get("session_file", str(default_cf.session_file))).expanduser(),
         timeout_seconds=timeout_seconds,
+        username=_expand_env(cf_raw.get("username") or cf_raw.get("email")) or os.environ.get("COVERFLEX_USERNAME"),
+        password=_expand_env(cf_raw.get("password")) or os.environ.get("COVERFLEX_PASSWORD"),
     )
 
     irs_raw = raw.get("irs", {}) or {}
