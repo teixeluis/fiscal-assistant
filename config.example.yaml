@@ -1,0 +1,77 @@
+# Configuração de exemplo para fiscal-assistant
+# Copia para config.yaml e ajusta os valores ao teu caso.
+
+coverflex:
+  url: "https://my.coverflex.com/_home"
+  # Podes usar variáveis de ambiente (${COVERFLEX_USERNAME}) ou deixar vazio para pedir no login manual
+  username: "${COVERFLEX_USERNAME}"
+  password: "${COVERFLEX_PASSWORD}"
+  session_dir: "~/.config/fiscal-assistant/browser_profile"
+  headless: true
+  timeout_ms: 30000
+  # Seletores opcionais (ajusta se o Coverflex alterar o DOM; usa --save-debug-html para inspecionar)
+  # selectors:
+  #   balance_text: '[data-testid="balance"], [class*="balance"]'
+
+irs:
+  # Salário bruto mensal base sujeito a IRS (EUR)
+  base_taxable_salary: 1950.00
+  # Opcional: teto máximo explícito de salário bruto tributável (se omitido, usa o limite do escalão na tabela)
+  # max_taxable_gross_salary: 2078.00
+  # Margem de segurança abaixo do salto de escalão (EUR)
+  safety_margin_eur: 0.01
+  # Tabela de retenção na fonte (opcional; se omitida, usa tabela de referência Continente).
+  # Verifica sempre a tabela oficial da AT para o teu estado civil e n.º de dependentes.
+  # brackets:
+  #   - name: "Escalão 6"
+  #     up_to: 1787.00
+  #     rate: 0.25
+  #     parcela_abater: 245.91
+  #   - name: "Escalão 7"
+  #     up_to: 2078.00
+  #     rate: 0.32
+  #     parcela_abater: 371.00
+
+categories:
+  # Categorias de reembolso Coverflex que contam para rendimento tributável em IRS
+  taxable:
+    - "telecom"
+    - "telecomunicações"
+    - "internet"
+    - "technology"
+    - "tecnologia"
+  # Categorias isentas de IRS
+  exempt:
+    - "transport"
+    - "transportes"
+    - "health"
+    - "saúde"
+    - "childcare"
+    - "educação"
+  # Comportamento para categorias não reconhecidas (true = conservador/conta para IRS)
+  default_taxable: true
+
+schedule:
+  # Dia do mês corrente (1 a 15) até ao qual podes submeter despesas do mês anterior
+  submission_cutoff_day: 10
+  # Meses em que o bónus trimestral é depositado no Coverflex (1..12)
+  bonus_months: [1, 4, 7, 10]
+
+notifications:
+  telegram:
+    enabled: false
+    bot_token: "${TELEGRAM_BOT_TOKEN}"
+    chat_id: "${TELEGRAM_CHAT_ID}"
+  webhook:
+    enabled: false
+    url: "https://example.com/webhook"
+    headers: {}
+  email:
+    enabled: false
+    smtp_host: "smtp.gmail.com"
+    smtp_port: 587
+    use_tls: true
+    username: "${SMTP_USERNAME}"
+    password: "${SMTP_PASSWORD}"
+    from_addr: "fiscal-assistant@example.com"
+    to_addr: "tu@example.com"
