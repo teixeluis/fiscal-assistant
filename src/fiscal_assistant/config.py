@@ -17,23 +17,9 @@ class ConfigError(ValueError):
 
 @dataclass
 class CoverflexConfig:
-    url: str = "https://my.coverflex.com/_home"
-    username: Optional[str] = None
-    password: Optional[str] = None
-    session_dir: Path = Path("~/.config/fiscal-assistant/browser_profile")
-    headless: bool = True
-    timeout_ms: int = 30000
-    # Configurable selectors so the user can adjust if Coverflex updates its DOM
-    selectors: dict[str, str] = field(
-        default_factory=lambda: {
-            "username_input": 'input[type="email"], input[name="email"], input[name="username"]',
-            "password_input": 'input[type="password"]',
-            "submit_button": 'button[type="submit"]',
-            "otp_input": 'input[autocomplete="one-time-code"], input[name*="code"], input[name*="otp"], input[inputmode="numeric"]',
-            "balance_text": '[data-testid="balance"], [class*="balance"], [class*="Balance"]',
-            "expense_rows": '[data-testid*="expense"], [data-testid*="benefit"], [class*="transaction"], [class*="Transaction"], table tbody tr',
-        }
-    )
+    api_url: str = "https://menhir-api.coverflex.com/api"
+    session_file: Path = Path("session.json")
+    timeout_seconds: int = 20
 
 
 @dataclass
@@ -144,15 +130,16 @@ def load_config(path: str | Path) -> AppConfig:
 
     cf_raw = raw.get("coverflex", {}) or {}
     default_cf = CoverflexConfig()
-    selectors = {**default_cf.selectors, **(cf_raw.get("selectors") or {})}
+    timeout_seconds = int(
+        cf_raw.get(
+            "timeout_seconds",
+            max(1, int(cf_raw["timeout_ms"]) // 1000) if cf_raw.get("timeout_ms") is not None else default_cf.timeout_seconds,
+        )
+    )
     coverflex = CoverflexConfig(
-        url=cf_raw.get("url", default_cf.url),
-        username=_expand_env(cf_raw.get("username")) or os.environ.get("COVERFLEX_USERNAME"),
-        password=_expand_env(cf_raw.get("password")) or os.environ.get("COVERFLEX_PASSWORD"),
-        session_dir=Path(cf_raw.get("session_dir", str(default_cf.session_dir))).expanduser(),
-        headless=bool(cf_raw.get("headless", default_cf.headless)),
-        timeout_ms=int(cf_raw.get("timeout_ms", default_cf.timeout_ms)),
-        selectors=selectors,
+        api_url=str(cf_raw.get("api_url", default_cf.api_url)),
+        session_file=Path(cf_raw.get("session_file", str(default_cf.session_file))).expanduser(),
+        timeout_seconds=timeout_seconds,
     )
 
     irs_raw = raw.get("irs", {}) or {}

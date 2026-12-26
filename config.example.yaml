@@ -2,16 +2,9 @@
 # Copia para config.yaml e ajusta os valores ao teu caso.
 
 coverflex:
-  url: "https://my.coverflex.com/_home"
-  # Podes usar variáveis de ambiente (${COVERFLEX_USERNAME}) ou deixar vazio para pedir no login manual
-  username: "${COVERFLEX_USERNAME}"
-  password: "${COVERFLEX_PASSWORD}"
-  session_dir: "~/.config/fiscal-assistant/browser_profile"
-  headless: true
-  timeout_ms: 30000
-  # Seletores opcionais (ajusta se o Coverflex alterar o DOM; usa --save-debug-html para inspecionar)
-  # selectors:
-  #   balance_text: '[data-testid="balance"], [class*="balance"]'
+  api_url: "https://menhir-api.coverflex.com/api"
+  session_file: "session.json"
+  timeout_seconds: 20
 
 irs:
   # Salário bruto mensal base sujeito a IRS (EUR)

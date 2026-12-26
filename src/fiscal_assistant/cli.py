@@ -18,9 +18,9 @@ from fiscal_assistant.config import ConfigError, load_config
 from fiscal_assistant.coverflex import (
     CoverflexError,
     ManualCoverflexClient,
-    PlaywrightCoverflexClient,
     SessionExpiredError,
 )
+from fiscal_assistant.coverflex_http import HttpCoverflexClient
 from fiscal_assistant.irs import compute_irs_headroom
 from fiscal_assistant.models import ExpenseItem, FiscalEstimate
 from fiscal_assistant.notifiers import dispatch_notifications, estimate_to_dict
@@ -88,11 +88,9 @@ def main() -> None:
 
 @main.command()
 @click.option("-c", "--config", "config_path", default="config.yaml", show_default=True, help="Caminho para o ficheiro YAML de configuração.")
-@click.option("--non-interactive", is_flag=True, help="Modo cron/automático: falha sem pedir input se o 2FA for necessário.")
-@click.option("--headed", is_flag=True, help="Mostra o browser Playwright durante a execução.")
+@click.option("--non-interactive", is_flag=True, help="Modo cron/automático: falha sem pedir input se a sessão expirar.")
 @click.option("--json", "as_json", is_flag=True, help="Imprime o resultado em formato JSON.")
 @click.option("--no-notify", is_flag=True, help="Não enviar notificações configuradas.")
-@click.option("--save-debug-html", type=click.Path(path_type=Path), default=None, help="Guarda o HTML da página Coverflex para depuração de seletores.")
 @click.option("--date", "ref_date_str", default=None, help="Data de referência (YYYY-MM-DD).")
 @click.option("--balance", type=float, default=None, help="Override manual do saldo Coverflex (EUR).")
 @click.option("--submitted-taxable", type=float, default=0.0, help="Override manual de despesas já submetidas tributáveis (EUR).")
@@ -100,16 +98,14 @@ def main() -> None:
 def run(
     config_path: str,
     non_interactive: bool,
-    headed: bool,
     as_json: bool,
     no_notify: bool,
-    save_debug_html: Optional[Path],
     ref_date_str: Optional[str],
     balance: Optional[float],
     submitted_taxable: float,
     submitted_exempt: float,
 ) -> None:
-    """Consulta o Coverflex (ou usa overrides manuais) e calcula o limite submissível."""
+    """Consulta a API Coverflex (ou usa overrides manuais) e calcula o limite submissível."""
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
@@ -118,9 +114,6 @@ def run(
         else:
             console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
         sys.exit(2)
-
-    if headed:
-        cfg.coverflex.headless = False
 
     ref_date = _parse_date(ref_date_str)
 
@@ -135,7 +128,10 @@ def run(
                 expenses.append(ExpenseItem(amount=submitted_exempt, category=exempt_cat, description="Manual exempt"))
             client = ManualCoverflexClient(balance=balance, submitted_expenses=expenses)
         else:
-            client = PlaywrightCoverflexClient(cfg.coverflex, debug_html_path=save_debug_html)
+            client = HttpCoverflexClient(
+                session_path=cfg.coverflex.session_file,
+                timeout_seconds=cfg.coverflex.timeout_seconds,
+            )
 
         snapshot = client.fetch_snapshot(non_interactive=non_interactive)
     except SessionExpiredError as exc:
@@ -170,26 +166,36 @@ def run(
 
 @main.command()
 @click.option("-c", "--config", "config_path", default="config.yaml", show_default=True)
-@click.option("--headed/--headless", default=True, show_default=True, help="Abrir browser visível para facilitar o login/2FA.")
-def login(config_path: str, headed: bool) -> None:
-    """Autentica manualmente no Coverflex (inclui 2FA por SMS) e guarda a sessão."""
+def login(config_path: str) -> None:
+    """Guarda os tokens de sessão Coverflex em session.json (via DevTools localStorage)."""
+    import os
+
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
-        if as_json:
-            click.echo(json.dumps({"status": "error", "code": "config_error", "erro": str(exc)}, ensure_ascii=False))
-        else:
-            console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
+        console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
         sys.exit(2)
 
-    cfg.coverflex.headless = not headed
-    client = PlaywrightCoverflexClient(cfg.coverflex)
+    console.print(
+        "Abre https://my.coverflex.com/_home autenticado no browser, abre DevTools -> Application -> Local Storage e copia:"
+    )
+    token = click.prompt("cvrflx_flightdeck_token", hide_input=True).strip()
+    refresh_token = click.prompt("cvrflx_flightdeck_refresh_token", hide_input=True).strip()
+    user_agent_token = click.prompt("cvrflx_flightdeck_user_agent_token (opcional)", default="", show_default=False).strip()
+
+    session_data = {
+        "token": token,
+        "refresh_token": refresh_token,
+        "user_agent_token": user_agent_token or None,
+    }
+    session_path = cfg.coverflex.session_file
+    session_path.parent.mkdir(parents=True, exist_ok=True)
+    session_path.write_text(json.dumps(session_data, indent=2), encoding="utf-8")
     try:
-        client.login_interactive()
-        console.print(f"[green]Sessão Coverflex guardada em:[/green] {cfg.coverflex.session_dir}")
-    except CoverflexError as exc:
-        console.print(f"[red]Falha no login Coverflex:[/red] {exc}")
-        sys.exit(1)
+        os.chmod(session_path, 0o600)
+    except OSError:
+        pass
+    console.print(f"[green]Sessão Coverflex guardada em:[/green] {session_path} (permissões 600)")
 
 
 @main.command()
@@ -211,10 +217,7 @@ def simulate(
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
-        if as_json:
-            click.echo(json.dumps({"status": "error", "code": "config_error", "erro": str(exc)}, ensure_ascii=False))
-        else:
-            console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
+        console.print(f"[red]Erro de configuração:[/red] {rich_escape(str(exc))}")
         sys.exit(2)
 
     expenses: list[ExpenseItem] = []

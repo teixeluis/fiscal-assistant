@@ -5,7 +5,6 @@ from __future__ import annotations
 from email.message import EmailMessage
 from typing import Any, Optional
 import smtplib
-import requests
 
 from fiscal_assistant.config import (
     EmailNotifierConfig,
@@ -88,6 +87,8 @@ class TelegramNotifier:
         self.timeout = timeout
 
     def send(self, text: str) -> None:
+        import requests
+
         if not self.cfg.bot_token or not self.cfg.chat_id:
             raise ValueError("Telegram notifier enabled but bot_token or chat_id is missing.")
         url = f"https://api.telegram.org/bot{self.cfg.bot_token}/sendMessage"
@@ -105,6 +106,8 @@ class WebhookNotifier:
         self.timeout = timeout
 
     def send(self, payload: dict[str, Any]) -> None:
+        import requests
+
         if not self.cfg.url:
             raise ValueError("Webhook notifier enabled but url is missing.")
         resp = requests.post(

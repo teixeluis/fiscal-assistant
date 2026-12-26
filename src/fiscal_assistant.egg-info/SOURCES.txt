@@ -5,6 +5,7 @@ src/fiscal_assistant/calculator.py
 src/fiscal_assistant/cli.py
 src/fiscal_assistant/config.py
 src/fiscal_assistant/coverflex.py
+src/fiscal_assistant/coverflex_http.py
 src/fiscal_assistant/irs.py
 src/fiscal_assistant/models.py
 src/fiscal_assistant/notifiers.py

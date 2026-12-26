@@ -1,10 +1,9 @@
-# Pacote Home Assistant para fiscal-assistant (padrão shell_command + automação diária).
+# Pacote Home Assistant para fiscal-assistant (standalone em HASSIO, sem .venv nem Playwright).
 shell_command:
   fiscal_assistant_run: >-
-    /config/fiscal-assistant/.venv/bin/fiscal-assistant run
-    -c /config/fiscal-assistant/config.yaml
-    --non-interactive
-    --json
+    python3 /config/shell_scripts/fiscal-assistant/ha_run.py
+    -c /config/shell_scripts/fiscal-assistant/config.yaml
+    --session /config/shell_scripts/fiscal-assistant/session.json
 
 automation:
   - id: fiscal_assistant_diario
