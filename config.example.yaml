@@ -36,14 +36,19 @@ categories:
     - "internet"
     - "technology"
     - "tecnologia"
-  # Categorias isentas de IRS
+  # Categorias isentas de IRS (inclui os slugs ingleses usados pela API Coverflex)
   exempt:
     - "transport"
     - "transportes"
+    - "transportation"
     - "health"
     - "saúde"
+    - "health_wellbeing"
     - "childcare"
     - "educação"
+    - "education"
+    - "education_training"
+    - "training"
   # Comportamento para categorias não reconhecidas (true = conservador/conta para IRS)
   default_taxable: true
 

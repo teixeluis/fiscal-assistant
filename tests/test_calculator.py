@@ -119,3 +119,34 @@ def test_estimate_filters_expenses_outside_cutoff_window():
     assert est.already_submitted_taxable == 40.0
     assert est.already_submitted_exempt == 60.0
     assert est.equitable_plan.already_submitted_total == 100.0
+
+
+def test_category_taxability_coverflex_english_slugs():
+    cfg = CategoriesConfig()
+    assert is_category_taxable("education_training", cfg) is False
+    assert is_category_taxable("health_wellbeing", cfg) is False
+    assert is_category_taxable("transportation", cfg) is False
+    assert is_category_taxable("internet_at_home_34854245", cfg) is True
+    assert is_category_taxable("technology", cfg) is True
+    assert is_category_taxable("bike_34854245", cfg) is True  # unknown -> conservative default
+
+
+def test_estimate_nets_refunds_within_cycle_and_clamps_negative_totals():
+    cfg = AppConfig(
+        irs=IrsConfig(base_taxable_salary=1500.0),
+        schedule=ScheduleConfig(submission_cutoff_day=5, bonus_months=[2, 5, 8, 11]),
+    )
+    snapshot = CoverflexSnapshot(
+        balance=35.85,
+        submitted_expenses=[
+            ExpenseItem(amount=35.85, category="education_training", submitted_date=date(2026, 12, 6)),
+            ExpenseItem(amount=100.0, category="technology", submitted_date=date(2026, 12, 10)),
+            ExpenseItem(amount=-35.85, category="education_training", submitted_date=date(2026, 12, 22)),
+            ExpenseItem(amount=-500.0, category="technology", submitted_date=date(2026, 12, 23)),
+        ],
+    )
+    est = estimate_fiscal_allowance(snapshot, cfg, reference_date=date(2026, 12, 27))
+    assert est.already_submitted_taxable == 0.0
+    assert est.already_submitted_exempt == 0.0
+    assert est.equitable_plan.already_submitted_total == 0.0
+    assert est.equitable_plan.monthly_target == 35.85

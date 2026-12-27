@@ -43,6 +43,7 @@ fiscal-assistant/
     ├── test_calculator.py
     ├── test_config.py
     ├── test_coverflex_and_notifiers.py
+    ├── test_ha_run.py
     └── test_irs.py
 ```
 
@@ -61,9 +62,12 @@ Descobertas validadas contra a API real do Coverflex (`https://menhir-api.coverf
   - Os valores vêm em **cêntimos** (`balance.amount`, ex.: `3585` = `35.85 €`).
   - O pocket relevante é **`type == "benefits"`** (ignorar `type == "meals"` / Alimentação e `type == "main"`).
   - Nota: na UI web (`/_home`), o cartão de Benefícios pode não aparecer quando há saldo baixo/nulo, mas o endpoint `/api/employee/pockets` devolve o pocket `benefits` de forma fiável.
-- **Despesas pendentes (`GET /api/employee/movements?...`)**:
-  - Filtrar apenas movimentos onde `pocket.type == "benefits"` e `status` esteja em `{"pending", "submitted", "in_review", "processing", "pending_approval"}`.
-  - Os montantes também vêm em cêntimos (`amount.amount`).
+- **Movimentos (`GET /api/employee/movements?...`)**:
+  - A API ignora filtros de data/estado; `HttpCoverflexClient._fetch_all_movements` percorre **todas as páginas** (`total_pages`, máx. 20 páginas de 50) para não perder movimentos dentro da janela do ciclo.
+  - Filtrar apenas movimentos onde `pocket.type == "benefits"` e `status` esteja em `{"confirmed", "approved", "pending", "submitted", "in_review", "processing", "pending_approval"}`.
+  - Excluir transferências de saldo para a empresa (`reconciliation_movement.type == "employee_to_company"` ou `"TRANSFER TO COMPANY ACCOUNT"` na descrição); não são reembolsos/despesas.
+  - Reembolsos (`type == "refund"`, `is_debit == false`) são contabilizados como **montante negativo** para anular a despesa correspondente no mesmo ciclo; os restantes créditos (top-ups/bónus) são ignorados.
+  - Os montantes também vêm em cêntimos (`amount.amount`); a data do ciclo é `executed_at`.
 
 ## 5. Regras de Negócio (IRS, Ciclo e Distribuição)
 
@@ -76,6 +80,7 @@ Descobertas validadas contra a API real do Coverflex (`https://menhir-api.coverf
   - `total_pool = balance + already_submitted_total`; `monthly_target = total_pool / months_until_next_bonus`; `remaining_equitable_allowance = max(0, monthly_target - already_submitted_total)`.
 - **Classificação fiscal por categoria (`is_category_taxable`)**:
   - `categories.exempt` tem precedência sobre `categories.taxable` (comparação normalizada exata e depois por substring), com fallback para `categories.default_taxable` (`true` por defeito, conservador).
+  - Slugs da API Coverflex (ex.: `education_training`, `health_wellbeing`, `internet_at_home_34854245`) são normalizados (separadores e sufixo numérico de empresa removidos); `config.yaml` inclui aliases ingleses correspondentes às categorias portuguesas.
 - **Margem IRS (`compute_irs_headroom`)**:
   - Usa `irs.max_taxable_gross_salary` se definido; caso contrário usa `up_to` do escalão correspondente em `irs.brackets` (ou `DEFAULT_REFERENCE_BRACKETS`).
   - Subtrai `irs.safety_margin_eur` (por defeito `0.01 €`) para evitar atingir exatamente o limite do salto de escalão.

@@ -15,6 +15,30 @@ from fiscal_assistant.models import CoverflexSnapshot, ExpenseItem
 
 API_BASE = "https://menhir-api.coverflex.com/api"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+MOVEMENTS_PER_PAGE = 50
+MAX_MOVEMENTS_PAGES = 20
+MOVEMENTS_QUERY = (
+    "/employee/movements?filters%5Bsubcategory_not_in%5D%5B%5D=budget_expiration"
+    "&filters%5Bsubcategory_not_in%5D%5B%5D=budget_reset"
+    "&filters%5Bsubcategory_not_in%5D%5B%5D=budget_removal"
+)
+INCLUDED_STATUSES = {
+    "confirmed",
+    "approved",
+    "pending",
+    "submitted",
+    "in_review",
+    "processing",
+    "pending_approval",
+}
+
+
+def _is_company_transfer(mov: dict[str, Any]) -> bool:
+    """Exclude employee-to-company balance cash-outs (not reimbursements/expenses)."""
+    recon = mov.get("reconciliation_movement") or {}
+    if isinstance(recon, dict) and str(recon.get("type") or "").lower() == "employee_to_company":
+        return True
+    return "TRANSFER TO COMPANY ACCOUNT" in str(mov.get("description") or "").upper()
 
 
 class HttpCoverflexClient:
@@ -254,6 +278,33 @@ class HttpCoverflexClient:
             raise CoverflexScrapeError(f"Erro HTTP {status} ao consultar {path}.")
         return data, session
 
+    def _fetch_all_movements(self, session: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Fetch every page of movements (the API ignores date/status server-side filters)."""
+        raw_list: list[dict[str, Any]] = []
+        for page in range(1, MAX_MOVEMENTS_PAGES + 1):
+            resp, session = self._get_authed(
+                f"{MOVEMENTS_QUERY}&page={page}&per_page={MOVEMENTS_PER_PAGE}",
+                session,
+            )
+            movs_obj = (resp.get("movements") or {}) if isinstance(resp, dict) else {}
+            batch = movs_obj.get("list") or []
+            if not isinstance(batch, list):
+                break
+            raw_list.extend(m for m in batch if isinstance(m, dict))
+            if not batch:
+                break
+
+            try:
+                total_pages = int(movs_obj["total_pages"]) if movs_obj.get("total_pages") is not None else None
+            except (TypeError, ValueError):
+                total_pages = None
+            if total_pages is not None:
+                if page >= total_pages:
+                    break
+            elif len(batch) < MOVEMENTS_PER_PAGE:
+                break
+        return raw_list, session
+
     def fetch_snapshot(self, non_interactive: bool = False) -> CoverflexSnapshot:
         session = self._load_session()
         pockets_resp, session = self._get_authed("/employee/pockets", session)
@@ -267,24 +318,7 @@ class HttpCoverflexClient:
                 benefits_balance = round(float(amount_cents) / 100.0, 2)
                 break
 
-        movements_resp, _ = self._get_authed(
-            "/employee/movements?filters%5Bsubcategory_not_in%5D%5B%5D=budget_expiration"
-            "&filters%5Bsubcategory_not_in%5D%5B%5D=budget_reset"
-            "&filters%5Bsubcategory_not_in%5D%5B%5D=budget_removal"
-            "&page=1&per_page=50",
-            session,
-        )
-        raw_list = (movements_resp.get("movements") or {}).get("list", []) if isinstance(movements_resp, dict) else []
-
-        included_statuses = {
-            "confirmed",
-            "approved",
-            "pending",
-            "submitted",
-            "in_review",
-            "processing",
-            "pending_approval",
-        }
+        raw_list, _ = self._fetch_all_movements(session)
         submitted_expenses: list[ExpenseItem] = []
 
         for mov in raw_list:
@@ -292,11 +326,17 @@ class HttpCoverflexClient:
             if pocket_type != "benefits":
                 continue
 
-            if not mov.get("is_debit", False):
+            if _is_company_transfer(mov):
+                continue
+
+            is_debit = bool(mov.get("is_debit", False))
+            mov_type = str(mov.get("type") or "").lower()
+            is_refund = not is_debit and mov_type == "refund"
+            if not is_debit and not is_refund:
                 continue
 
             status = str(mov.get("status") or "").lower()
-            if status not in included_statuses:
+            if status not in INCLUDED_STATUSES:
                 continue
 
             amount_cents = (mov.get("amount") or {}).get("amount", 0)
@@ -317,7 +357,7 @@ class HttpCoverflexClient:
 
             submitted_expenses.append(
                 ExpenseItem(
-                    amount=amount_eur,
+                    amount=-amount_eur if is_refund else amount_eur,
                     category=category,
                     description=description,
                     submitted_date=submitted_dt,

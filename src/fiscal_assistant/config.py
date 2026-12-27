@@ -41,7 +41,19 @@ class CategoriesConfig:
         default_factory=lambda: ["telecom", "telecomunicações", "internet", "technology", "tecnologia"]
     )
     exempt: list[str] = field(
-        default_factory=lambda: ["transport", "transportes", "health", "saúde", "childcare", "educação"]
+        default_factory=lambda: [
+            "transport",
+            "transportes",
+            "transportation",
+            "health",
+            "saúde",
+            "health_wellbeing",
+            "childcare",
+            "educação",
+            "education",
+            "education_training",
+            "training",
+        ]
     )
     default_taxable: bool = True
 

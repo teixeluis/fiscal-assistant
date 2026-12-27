@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import re
 from typing import Optional
 
 from fiscal_assistant.config import AppConfig, CategoriesConfig
@@ -52,22 +53,32 @@ def months_until_next_bonus(salary_month: int, bonus_months: list[int]) -> int:
     return min(distances)
 
 
+def _normalize_category_text(value: str) -> str:
+    """Normalize category names/slugs (e.g. 'internet_at_home_34854245' -> 'internet at home')."""
+    norm = value.strip().lower().replace("_", " ").replace("-", " ")
+    norm = re.sub(r"\s+\d{4,}$", "", norm)
+    return re.sub(r"\s+", " ", norm).strip()
+
+
 def is_category_taxable(category: str, cfg: CategoriesConfig) -> bool:
     """Determine whether an expense category counts toward taxable IRS income."""
-    norm = category.strip().lower()
+    norm = _normalize_category_text(category)
     if not norm:
         return cfg.default_taxable
 
-    if norm in cfg.exempt:
+    exempt = [_normalize_category_text(k) for k in cfg.exempt if k]
+    taxable = [_normalize_category_text(k) for k in cfg.taxable if k]
+
+    if norm in exempt:
         return False
-    if norm in cfg.taxable:
+    if norm in taxable:
         return True
 
-    for kw in cfg.exempt:
-        if kw and kw in norm:
+    for kw in exempt:
+        if kw in norm:
             return False
-    for kw in cfg.taxable:
-        if kw and kw in norm:
+    for kw in taxable:
+        if kw in norm:
             return True
 
     return cfg.default_taxable
@@ -92,8 +103,8 @@ def estimate_fiscal_allowance(
         else:
             submitted_exempt += item.amount
 
-    submitted_taxable = round(submitted_taxable, 2)
-    submitted_exempt = round(submitted_exempt, 2)
+    submitted_taxable = max(0.0, round(submitted_taxable, 2))
+    submitted_exempt = max(0.0, round(submitted_exempt, 2))
     submitted_total = round(submitted_taxable + submitted_exempt, 2)
 
     irs_headroom = compute_irs_headroom(cfg.irs, submitted_taxable)

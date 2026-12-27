@@ -11,7 +11,7 @@ from typing import Optional
 class ExpenseItem:
     """Represents a Coverflex expense or reimbursement request."""
 
-    amount: float
+    amount: float  # negative for refunds that offset an expense
     category: str
     description: str = ""
     submitted_date: Optional[date] = None
