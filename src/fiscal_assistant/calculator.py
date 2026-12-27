@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 from fiscal_assistant.config import AppConfig, CategoriesConfig
@@ -31,11 +31,16 @@ def resolve_payroll_cycle(ref_date: date, cutoff_day: int) -> PayrollCycle:
         else:
             year, month = ref_date.year, ref_date.month + 1
 
+    prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
+    previous_cutoff = date(prev_year, prev_month, cutoff_day)
+    window_start = previous_cutoff + timedelta(days=1)
+
     cutoff_date = date(year, month, cutoff_day)
     days_remaining = (cutoff_date - ref_date).days
     return PayrollCycle(
         salary_year=year,
         salary_month=month,
+        window_start=window_start,
         cutoff_date=cutoff_date,
         days_remaining=days_remaining,
     )
@@ -80,6 +85,8 @@ def estimate_fiscal_allowance(
     submitted_taxable = 0.0
     submitted_exempt = 0.0
     for item in snapshot.submitted_expenses:
+        if item.submitted_date is not None and not (cycle.window_start <= item.submitted_date <= cycle.cutoff_date):
+            continue
         if is_category_taxable(item.category, cfg.categories):
             submitted_taxable += item.amount
         else:

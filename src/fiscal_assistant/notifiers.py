@@ -24,6 +24,7 @@ def estimate_to_dict(estimate: FiscalEstimate) -> dict[str, Any]:
         "source": estimate.source,
         "payroll_cycle": {
             "label": estimate.cycle.label,
+            "window_start": estimate.cycle.window_start.isoformat(),
             "cutoff_date": estimate.cycle.cutoff_date.isoformat(),
             "days_remaining": estimate.cycle.days_remaining,
         },

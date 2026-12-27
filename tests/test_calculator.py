@@ -15,14 +15,18 @@ from fiscal_assistant.models import CoverflexSnapshot, ExpenseItem, IrsBracket
 def test_resolve_payroll_cycle_before_and_after_cutoff():
     c1 = resolve_payroll_cycle(date(2026, 12, 5), cutoff_day=10)
     assert c1.label == "2026-12"
+    assert c1.window_start == date(2026, 11, 11)
+    assert c1.cutoff_date == date(2026, 12, 10)
     assert c1.days_remaining == 5
 
     c2 = resolve_payroll_cycle(date(2026, 12, 10), cutoff_day=10)
     assert c2.label == "2026-12"
+    assert c2.window_start == date(2026, 11, 11)
     assert c2.days_remaining == 0
 
     c3 = resolve_payroll_cycle(date(2026, 12, 26), cutoff_day=10)
     assert c3.label == "2027-01"
+    assert c3.window_start == date(2026, 12, 11)
     assert c3.cutoff_date == date(2027, 1, 10)
     assert c3.days_remaining == 15
 
@@ -91,3 +95,27 @@ def test_estimate_bounded_by_equitable_target():
     assert est.recommended_remaining_taxable == 150.0
     assert est.recommended_remaining_total == 150.0
     assert est.warnings == []
+
+
+def test_estimate_filters_expenses_outside_cutoff_window():
+    cfg = AppConfig(
+        irs=IrsConfig(
+            base_taxable_salary=1500.0,
+            safety_margin_eur=0.01,
+            brackets=[IrsBracket(up_to=2078.0, rate=0.32, name="E7")],
+        ),
+        schedule=ScheduleConfig(submission_cutoff_day=10, bonus_months=[1, 4, 7, 10]),
+    )
+    # Active cycle on 2026-12-27 is 2027-01: window_start=2026-12-11, cutoff=2027-01-10
+    snapshot = CoverflexSnapshot(
+        balance=500.0,
+        submitted_expenses=[
+            ExpenseItem(amount=100.0, category="telecom", submitted_date=date(2026, 12, 10)),  # previous cycle
+            ExpenseItem(amount=40.0, category="telecom", submitted_date=date(2026, 12, 11)),   # included
+            ExpenseItem(amount=60.0, category="transport", submitted_date=date(2026, 12, 20)), # included (exempt)
+        ],
+    )
+    est = estimate_fiscal_allowance(snapshot, cfg, reference_date=date(2026, 12, 27))
+    assert est.already_submitted_taxable == 40.0
+    assert est.already_submitted_exempt == 60.0
+    assert est.equitable_plan.already_submitted_total == 100.0

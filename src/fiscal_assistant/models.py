@@ -33,6 +33,7 @@ class PayrollCycle:
 
     salary_year: int
     salary_month: int
+    window_start: date
     cutoff_date: date
     days_remaining: int
 

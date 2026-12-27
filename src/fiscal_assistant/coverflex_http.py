@@ -271,12 +271,20 @@ class HttpCoverflexClient:
             "/employee/movements?filters%5Bsubcategory_not_in%5D%5B%5D=budget_expiration"
             "&filters%5Bsubcategory_not_in%5D%5B%5D=budget_reset"
             "&filters%5Bsubcategory_not_in%5D%5B%5D=budget_removal"
-            "&page=1&per_page=30",
+            "&page=1&per_page=50",
             session,
         )
         raw_list = (movements_resp.get("movements") or {}).get("list", []) if isinstance(movements_resp, dict) else []
 
-        pending_statuses = {"pending", "submitted", "in_review", "processing", "pending_approval"}
+        included_statuses = {
+            "confirmed",
+            "approved",
+            "pending",
+            "submitted",
+            "in_review",
+            "processing",
+            "pending_approval",
+        }
         submitted_expenses: list[ExpenseItem] = []
 
         for mov in raw_list:
@@ -284,8 +292,11 @@ class HttpCoverflexClient:
             if pocket_type != "benefits":
                 continue
 
+            if not mov.get("is_debit", False):
+                continue
+
             status = str(mov.get("status") or "").lower()
-            if status not in pending_statuses:
+            if status not in included_statuses:
                 continue
 
             amount_cents = (mov.get("amount") or {}).get("amount", 0)
