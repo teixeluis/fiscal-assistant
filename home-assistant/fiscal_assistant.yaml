@@ -1,5 +1,3 @@
-# Pacote Home Assistant para fiscal-assistant (standalone em HASSIO, sem .venv nem Playwright).
-
 template:
   - triggers:
       - trigger: event
@@ -20,13 +18,21 @@ shell_command:
 automation:
   - id: fiscal_assistant_diario
     alias: "Fiscal Assistant — calcular margem Coverflex/IRS"
-    description: "Executa diariamente às 09h00 locais e notifica o limite submissível."
+    description: "Executa periódicamente e verifica limites."
     mode: single
     triggers:
-      - trigger: time
-        at: "09:00:00"
-        id: horario_diario
+      - trigger: time_pattern
+        hours: "/2"
+    conditions:
+      - condition: time
+        after: "07:59:00"
+        before: "21:59:00"
     actions:
+      # Randomize within the 2-hour window (leave a 10-min buffer so mode: single
+      # never skips the next trigger)
+      - delay:
+          minutes: "{{ range(0, 110) | random }}"
+          seconds: "{{ range(0, 60) | random }}"
       - action: shell_command.fiscal_assistant_run
         response_variable: resposta
         continue_on_error: true
@@ -41,31 +47,56 @@ automation:
           - condition: template
             value_template: "{{ (resultado | default('')) != (state_attr('sensor.fiscal_assistant_report', 'report') | default('')) }}"
         then:
-          - action: event
-            data:
-              event_type: fiscal_assistant_report_updated
-              event_data:
-                report: "{{ resultado }}"
+          - event: fiscal_assistant_report_updated
+            event_data:
+              report: "{{ resultado }}"
          
+          - variables:
+              message: >-
+                {% set r = resultado if resultado is mapping else {} %}
+                  {% set codigo = (resposta | default({})).returncode | default(-1) %}
+                  {% if codigo == 0 and r.get('payroll_cycle') %}
+                    Ciclo {{ r.payroll_cycle.label }} (fecho a {{ r.payroll_cycle.cutoff_date }}, faltam {{ r.payroll_cycle.days_remaining }} dias).
+                    
+                    Saldo Coverflex: {{ '%.2f' | format(r.balance_eur | float(0)) }} €
+                    
+                    Despesas submetidas:
+                    
+                    1. Tributáveis IRS: {{ '%.2f' | format(r.already_submitted.taxable_eur | float(0)) }} €
+                    2. Isentas: {{ '%.2f' | format(r.already_submitted.exempt_eur | float(0)) }} €
+                    3. Total: {{ '%.2f' | format(r.already_submitted.total_eur | float(0)) }} €
+                    
+                    Margem fiscal:
+                    
+                    1. Máxima: {{ '%.2f' | format(r.irs.max_taxable_reimbursement_eur | float(0)) }} €
+                    2. Remanescente: {{ '%.2f' | format(r.irs.remaining_fiscal_headroom_eur | float(0)) }} €
+                    3. Excedida? {{ r.irs.exceeded_bracket }}
+                    
+                    Máximo recomendável (total c/ isentas): {{ '%.2f' | format(r.recommended_remaining_total_eur | float(0)) }} €
+                    ** Máximo recomendável (tributável IRS): {{ '%.2f' | format(r.recommended_remaining_taxable_eur | float(0)) }} € **
+                    {% if r.get('warnings') %}
+                    Avisos: {{ r.warnings | join(' | ') }}
+                    {% endif %}
+                  {% elif codigo == 3 %}
+                    Sessão Coverflex expirada (2FA SMS necessário).
+                    Executa manualmente: fiscal-assistant login -c config.yaml
+                  {% else %}
+                    Não foi possível obter a estimativa Coverflex (código {{ codigo }}).
+                    {{ r.get('erro', (resposta | default({})).stderr | default('Verifica os registos do Home Assistant.')) }}
+                  {% endif %}
+
           - action: persistent_notification.create
             data:
               notification_id: "fiscal_assistant_diario"
               title: "Fiscal Assistant — Coverflex / IRS"
-              message: >-
-                {% set r = resultado if resultado is mapping else {} %}
-                {% set codigo = (resposta | default({})).returncode | default(-1) %}
-                {% if codigo == 0 and r.get('payroll_cycle') %}
-                  Ciclo {{ r.payroll_cycle.label }} (fecho a {{ r.payroll_cycle.cutoff_date }}, faltam {{ r.payroll_cycle.days_remaining }} dias).
-                  Saldo Coverflex: {{ '%.2f' | format(r.balance_eur | float(0)) }} €
-                  Máximo recomendável (tributável IRS): {{ '%.2f' | format(r.recommended_remaining_taxable_eur | float(0)) }} €
-                  Máximo recomendável (total c/ isentas): {{ '%.2f' | format(r.recommended_remaining_total_eur | float(0)) }} €
-                  {% if r.get('warnings') %}
-                  Avisos: {{ r.warnings | join(' | ') }}
-                  {% endif %}
-                {% elif codigo == 3 %}
-                  Sessão Coverflex expirada (2FA SMS necessário).
-                  Executa manualmente: fiscal-assistant login -c config.yaml
-                {% else %}
-                  Não foi possível obter a estimativa Coverflex (código {{ codigo }}).
-                  {{ r.get('erro', (resposta | default({})).stderr | default('Verifica os registos do Home Assistant.')) }}
-                {% endif %}
+              message: "{{ message }}"
+            continue_on_error: true
+          - action: smtp.send_message
+            target:
+              entity_id:
+                - notify.user1
+                - notify.user2
+            data:
+              title: Coverflex - Uso Mensal
+              message: "{{ message }}"
+              priority: normal

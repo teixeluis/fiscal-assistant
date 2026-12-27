@@ -53,6 +53,10 @@ schedule:
   # Meses em que o bónus trimestral é depositado no Coverflex (1..12)
   bonus_months: [1, 4, 7, 10]
 
+# Not so useful in HA, since you might prefer to use your own notification
+# integrations:
+#
+# Não é tão útil no HA, dado que podes preferir usar as tuas próprias integrações:
 notifications:
   telegram:
     enabled: false
